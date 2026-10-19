@@ -237,7 +237,18 @@ export async function provisionInvitation(
     }
 
     if (invitedUserId && adminClient && deleteInvitedAuthUser) {
-      await adminClient.auth.admin.deleteUser(invitedUserId);
+      try {
+        const { error: deletionError } = await adminClient.auth.admin.deleteUser(invitedUserId);
+        if (deletionError) {
+          throw new Error("Auth deletion failed");
+        }
+      } catch {
+        console.error("Invitation Auth cleanup requires recovery", { userId: invitedUserId });
+        return {
+          error: `${getErrorMessage(error)} Invitation cleanup is incomplete. Contact an administrator before retrying.`,
+          invited: false,
+        };
+      }
     }
 
     return { error: getErrorMessage(error), invited: false };

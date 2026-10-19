@@ -13,6 +13,7 @@ const compiled = ts.transpileModule(source, { compilerOptions: {
 
 function harness(options = {}) {
   const calls = [];
+  const logs = [];
   const org = 'org-one';
   const client = { from(table) {
     const query = {
@@ -29,7 +30,7 @@ function harness(options = {}) {
         calls.push(['invite', email, config]);
         return options.authError ? { data: {}, error: { message: 'mail failed' } } : { data: { user: { id: 'new-user' } }, error: null };
       },
-      async deleteUser(id) { calls.push(['delete', id]); return { error: null }; },
+      async deleteUser(id) { calls.push(['delete', id]); if (options.deleteThrows) throw new Error('network failed'); return { error: options.deleteError ? { message: 'delete failed' } : null }; },
     } },
     async rpc(name, args) {
       calls.push([name, args]);
@@ -45,11 +46,11 @@ function harness(options = {}) {
     '@/lib/supabase/server': { createClient: async () => client },
   };
   const exports = {};
-  vm.runInNewContext(compiled, { exports, process: { env: { NEXT_PUBLIC_APP_URL: 'https://example.test' } },
+  vm.runInNewContext(compiled, { exports, console: { error(...args) { logs.push(args); } }, process: { env: { NEXT_PUBLIC_APP_URL: 'https://example.test' } },
     require(name) { assert.ok(name in dependencies, `Unexpected import ${name}`); return dependencies[name]; } });
   const form = new FormData();
   for (const [key, value] of Object.entries({ email: 'INVITE@example.test', first_name: 'Test', last_name: 'Invite', organization_id: org, site_id: 'site-one', role_key: 'tutor' })) form.set(key, value);
-  return { calls, run: () => exports.provisionInvitation({ error: null, invited: false }, form) };
+  return { calls, logs, run: () => exports.provisionInvitation({ error: null, invited: false }, form) };
 }
 
 test('successful invitation authorizes, sends Auth invite, creates identity and assigns role in order', async () => {
@@ -84,3 +85,16 @@ test('cleanup RPC error preserves Auth identity for recovery', async () => {
   const h = harness({ roleError: true, cleanupError: true }); assert.equal((await h.run()).invited, false);
   assert.ok(!h.calls.some(c => c[0] === 'delete'));
 });
+
+for (const failure of ['identityError', 'roleError']) {
+  for (const deletion of ['deleteError', 'deleteThrows']) test(`${failure}: ${deletion} reports incomplete cleanup for recovery`, async () => {
+    const h = harness({ [failure]: true, [deletion]: true });
+    const result = await h.run();
+    assert.equal(result.invited, false);
+    assert.match(result.error, /cleanup is incomplete.*before retrying/);
+    assert.equal(h.calls.filter(c => c[0] === 'delete').length, 1);
+    assert.ok(h.calls.findIndex(c => c[0] === 'mac_cleanup_invited_enterprise_identity') < h.calls.findIndex(c => c[0] === 'delete'));
+    assert.equal(h.logs.length, 1);
+    assert.equal(h.logs[0][1].userId, 'new-user');
+  });
+}

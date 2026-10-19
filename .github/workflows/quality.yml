@@ -61,8 +61,17 @@ jobs:
         with:
           version: 2.100.0
 
-      - name: Start local Supabase
-        run: supabase start
+      - name: Start local Supabase before retirement
+        run: |
+          mv supabase/migrations/20260914205908_retire_legacy_access_paths.sql "$RUNNER_TEMP/retirement.sql"
+          supabase start
+          mv "$RUNNER_TEMP/retirement.sql" supabase/migrations/20260914205908_retire_legacy_access_paths.sql
+
+      - name: Verify retirement refusal and unchanged access definitions
+        run: node scripts/test-legacy-retirement-refusal.mjs
+
+      - name: Apply retirement to disposable local database
+        run: supabase migration up --local
 
       - name: Run database tests
         run: supabase test db
