@@ -2,7 +2,9 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
-      "security/m1-dependency-remediation": false
+      "security/m1-dependency-remediation": false,
+      "isolation/pr60-preflight-review": false,
+      "isolation/pr60-preflight-run": false
     }
   }
 }
